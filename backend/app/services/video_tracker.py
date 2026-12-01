@@ -64,6 +64,9 @@ class VideoDefectEvent:
     best_bbox_px: List[float]   # [x1, y1, x2, y2]
     thumbnail_base64: Optional[str] = None
     action: str = ""
+    first_seen_timestamp_s: Optional[float] = None
+    last_seen_timestamp_s: Optional[float] = None
+    trajectory: Optional[List[dict]] = None
 
 
 class VideoDefectTracker:
@@ -71,9 +74,9 @@ class VideoDefectTracker:
 
     def __init__(
         self,
-        iou_threshold: float = 0.20,
-        iom_threshold: float = 0.40,
-        min_hits: int = 3,
+        iou_threshold: float = 0.18,
+        iom_threshold: float = 0.35,
+        min_hits: int = 1,
         max_lost: int = 6,
     ) -> None:
         self.iou_threshold = iou_threshold
@@ -104,15 +107,39 @@ class VideoDefectTracker:
             best_track = None
             best_score = 0.0
 
+            cx = (bbox[0] + bbox[2]) / 2.0
+            cy = (bbox[1] + bbox[3]) / 2.0
+            diag = float(np.hypot(w, h))
+
             for track in self._active_tracks:
                 if track["label"] != label:
                     continue
+                prev_cx = (track["last_bbox"][0] + track["last_bbox"][2]) / 2.0
+                prev_cy = (track["last_bbox"][1] + track["last_bbox"][3]) / 2.0
+                dist_norm = float(np.hypot(cx - prev_cx, cy - prev_cy) / max(1.0, diag))
+
                 iou = compute_iou_xyxy(bbox, track["last_bbox"])
                 iom = compute_iom_xyxy(bbox, track["last_bbox"])
-                match_score = max(iou, iom * 0.7)
-                if match_score > max(self.iou_threshold, self.iom_threshold * 0.7) and match_score > best_score:
+                proximity = max(0.0, 1.0 - dist_norm * 3.5) if dist_norm < 0.22 else 0.0
+                match_score = max(iou, iom * 0.7, proximity * 0.5)
+
+                if match_score > max(self.iou_threshold, 0.14) and match_score > best_score:
                     best_score = match_score
                     best_track = track
+
+            bw_p = max(1.0, bbox[2] - bbox[0])
+            bh_p = max(1.0, bbox[3] - bbox[1])
+            traj_point = {
+                "time_s": round(timestamp_s, 2),
+                "frame_idx": frame_idx,
+                "box": [
+                    round((bbox[0] / max(1, w)) * 100, 1),
+                    round((bbox[1] / max(1, h)) * 100, 1),
+                    round((bw_p / max(1, w)) * 100, 1),
+                    round((bh_p / max(1, h)) * 100, 1),
+                ],
+                "conf": round(conf, 3),
+            }
 
             if best_track is not None:
                 best_track["end_frame"] = frame_idx
@@ -121,6 +148,9 @@ class VideoDefectTracker:
                 best_track["lost"] = 0
                 best_track["last_bbox"] = bbox
                 best_track["confs"].append(conf)
+                if "trajectory" not in best_track:
+                    best_track["trajectory"] = []
+                best_track["trajectory"].append(traj_point)
 
                 if conf > best_track["peak_conf"]:
                     best_track["peak_conf"] = conf
@@ -146,6 +176,7 @@ class VideoDefectTracker:
                     "best_frame": frame_bgr.copy(),
                     "peak_conf": conf,
                     "confs": [conf],
+                    "trajectory": [traj_point],
                 })
 
         # Age active tracks and finalize lost ones
@@ -155,7 +186,7 @@ class VideoDefectTracker:
                 track["lost"] += 1
 
             if track["lost"] >= self.max_lost:
-                if track["hits"] >= self.min_hits:
+                if track["hits"] >= 2 or (track["hits"] >= self.min_hits and track["peak_conf"] >= 0.25):
                     self._confirmed_events.append(track)
             else:
                 surviving_tracks.append(track)
@@ -165,21 +196,27 @@ class VideoDefectTracker:
     def finalize(self, frame_w: int, frame_h: int) -> List[VideoDefectEvent]:
         """Flush remaining active tracks and generate consolidated defect events."""
         for track in self._active_tracks:
-            if track["hits"] >= self.min_hits:
+            if track["hits"] >= 2 or (track["hits"] >= self.min_hits and track["peak_conf"] >= 0.25):
                 self._confirmed_events.append(track)
         self._active_tracks.clear()
 
-        # Deduplicate overlapping events with spatial overlap (regardless of frame gap)
+        # Deduplicate overlapping events that occur within the same temporal window (time_gap <= 1.0s)
         deduped: List[dict] = []
         for ev in sorted(self._confirmed_events, key=lambda x: (x["hits"], x["peak_conf"]), reverse=True):
             merged_into = None
             for prev in deduped:
                 if ev["label"] == prev["label"]:
-                    space_iou = compute_iou_xyxy(ev["best_bbox"], prev["best_bbox"])
-                    space_iom = compute_iom_xyxy(ev["best_bbox"], prev["best_bbox"])
-                    if space_iou > 0.18 or space_iom > 0.35:
-                        merged_into = prev
-                        break
+                    time_gap = max(
+                        0.0,
+                        max(ev["start_time_s"] - prev["end_time_s"], prev["start_time_s"] - ev["end_time_s"]),
+                    )
+                    # Only merge if tracks are temporally close (prevents distant sequential potholes from merging)
+                    if time_gap <= 1.0:
+                        space_iou = compute_iou_xyxy(ev["best_bbox"], prev["best_bbox"])
+                        space_iom = compute_iom_xyxy(ev["best_bbox"], prev["best_bbox"])
+                        if space_iou > 0.18 or space_iom > 0.35:
+                            merged_into = prev
+                            break
             if merged_into is not None:
                 # Merge track bounds and stats
                 merged_into["start_frame"] = min(merged_into["start_frame"], ev["start_frame"])
@@ -188,6 +225,11 @@ class VideoDefectTracker:
                 merged_into["end_time_s"] = max(merged_into["end_time_s"], ev["end_time_s"])
                 merged_into["hits"] += ev["hits"]
                 merged_into["confs"].extend(ev["confs"])
+                if "trajectory" in ev and ev["trajectory"]:
+                    if "trajectory" not in merged_into:
+                        merged_into["trajectory"] = []
+                    merged_into["trajectory"].extend(ev["trajectory"])
+                    merged_into["trajectory"].sort(key=lambda t: t["time_s"])
                 if ev["peak_conf"] > merged_into["peak_conf"]:
                     merged_into["peak_conf"] = ev["peak_conf"]
                     merged_into["best_bbox"] = ev["best_bbox"]
@@ -257,6 +299,9 @@ class VideoDefectTracker:
                     best_bbox_px=[round(v, 1) for v in bx],
                     thumbnail_base64=thumbnail_b64,
                     action=action,
+                    first_seen_timestamp_s=round(ev["start_time_s"], 2),
+                    last_seen_timestamp_s=round(ev["end_time_s"], 2),
+                    trajectory=ev.get("trajectory", []),
                 )
             )
 

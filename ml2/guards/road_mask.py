@@ -17,9 +17,9 @@ class RoadSurfaceSegmenter:
 
     def __init__(
         self,
-        dilation_pct: float = 0.18,
-        horizon_cutoff_pct: float = 0.38,
-        min_overlap_pct: float = 0.35,
+        dilation_pct: float = 0.28,
+        horizon_cutoff_pct: float = 0.20,
+        min_overlap_pct: float = 0.18,
     ):
         self.dilation_pct = dilation_pct
         self.horizon_cutoff_pct = horizon_cutoff_pct
@@ -136,9 +136,15 @@ class RoadSurfaceSegmenter:
             cx = int(np.clip((bx[0] + bx[2]) / 2.0, 0, w - 1))
             cy_c = int(np.clip((bx[1] + bx[3]) / 2.0, 0, h - 1))
             cy_b = int(np.clip(bx[3] - 2, 0, h - 1))
+            on_road = (
+                road_mask[cy_c, cx] > 0
+                or road_mask[cy_b, cx] > 0
+                or road_mask[min(h - 1, y2 - 2), min(w - 1, x1 + 2)] > 0
+                or road_mask[min(h - 1, y2 - 2), max(0, x2 - 2)] > 0
+            )
 
-            # Box is kept only if enough of it is on road
-            if overlap_pct >= self.min_overlap_pct and (road_mask[cy_c, cx] > 0 or road_mask[cy_b, cx] > 0):
+            # Box is kept if overlapping road mask or adjacent to drivable shoulder
+            if (overlap_pct >= self.min_overlap_pct or on_road) and (y2 >= h * 0.15):
                 kept.append({**d, "road_overlap_pct": round(float(overlap_pct), 3)})
             else:
                 removed.append({

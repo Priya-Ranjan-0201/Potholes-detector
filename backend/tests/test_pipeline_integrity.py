@@ -23,11 +23,11 @@ from PIL import Image, ImageOps
 from backend.app.api.v1.infer import (
     check_image_usability,
     decode_image_bytes,
+    letterbox_image,
     run_pipeline_on_image,
 )
 from backend.app.main import app
 from backend.app.services.video_tracker import VideoDefectTracker
-from edge.agent.infer import letterbox_image
 
 
 @pytest.fixture
@@ -145,10 +145,11 @@ def test_input_usability_validation() -> None:
     assert not usable_u
     assert "blurred" in reason_u
 
-    # Normal textured road image
-    np.random.seed(42)
-    textured = np.random.randint(60, 160, (200, 200, 3), dtype=np.uint8)
-    usable_t, _ = check_image_usability(textured)
+    # Real road image (Rule R1: real data)
+    road_path = "eval_failures/case_01_pothole_nh44.jpg"
+    assert os.path.exists(road_path), f"Missing road test image: {road_path}"
+    road_img = cv2.imread(road_path)
+    usable_t, _ = check_image_usability(road_img)
     assert usable_t
 
 

@@ -1,24 +1,16 @@
-"""SQLAlchemy database models registry.
+"""SQLAlchemy database models registry for core product (v16).
 
-Exports all 39 tables required by SPEC B7 for Alembic migrations and application usage.
+Exports the simplified core database schema:
+- Defects & Observations (Defect, DefectObservation, DefectMergeLog, SeverityAssessment)
+- Work Orders & Maintenance (WorkOrder, WorkOrderHistory, Contractor)
+- Road Network (Road, RoadSegment)
+- User Authentication & RBAC (User, Role, UserRole, AuditLog)
+- Inspection & Detection Media (Detection, Inspection, Media)
+- Base Declarative Meta
 """
 
-from backend.app.models.analytics import (
-    Forecast,
-    Notification,
-    NotificationRule,
-    ReportJob,
-    SystemSetting,
-    WeatherRecord,
-)
 from backend.app.models.auth import AuditLog, Role, User, UserRole
 from backend.app.models.base import Base
-from backend.app.models.complaint import (
-    CitizenReport,
-    Complaint,
-    ComplaintStatusHistory,
-    ComplaintUpvote,
-)
 from backend.app.models.defect import (
     Defect,
     DefectMergeLog,
@@ -26,74 +18,30 @@ from backend.app.models.defect import (
     RoadHealthScore,
     SeverityAssessment,
 )
-from backend.app.models.device import Device, DeviceHeartbeat
-from backend.app.models.geo import Department, District, Road, RoadSegment, Ward
-from backend.app.models.maintenance import (
-    BudgetAllocation,
-    Contractor,
-    RepairRecord,
-    RepairVerification,
-    RepairVerificationRecord,
-    SlaPolicy,
-    WorkOrder,
-    WorkOrderHistory,
-)
-from backend.app.models.ml import (
-    Detection,
-    Inspection,
-    Measurement,
-    Media,
-    ModelDriftAlert,
-    ModelDriftRecord,
-    ModelRegistryEntry,
-    ModelRetrainingRecommendation,
-    ModelVersion,
-    SegmentationMask,
-)
+from backend.app.models.device import Device
+from backend.app.models.geo import Road, RoadSegment
+from backend.app.models.maintenance import Contractor, WorkOrder, WorkOrderHistory
+from backend.app.models.ml import Detection, Inspection, Measurement, Media
 
 __all__ = [
     "AuditLog",
     "Base",
-    "BudgetAllocation",
-    "CitizenReport",
-    "Complaint",
-    "ComplaintStatusHistory",
-    "ComplaintUpvote",
     "Contractor",
     "Defect",
     "DefectMergeLog",
     "DefectObservation",
-    "Department",
     "Detection",
     "Device",
-    "DeviceHeartbeat",
-    "District",
-    "Forecast",
     "Inspection",
     "Measurement",
     "Media",
-    "ModelDriftAlert",
-    "ModelDriftRecord",
-    "ModelRegistryEntry",
-    "ModelRetrainingRecommendation",
-    "ModelVersion",
-    "Notification",
-    "NotificationRule",
-    "RepairRecord",
-    "RepairVerification",
-    "ReportJob",
     "Road",
     "RoadHealthScore",
     "RoadSegment",
     "Role",
-    "SegmentationMask",
     "SeverityAssessment",
-    "SlaPolicy",
-    "SystemSetting",
     "User",
     "UserRole",
-    "Ward",
-    "WeatherRecord",
     "WorkOrder",
     "WorkOrderHistory",
 ]

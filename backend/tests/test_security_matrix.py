@@ -88,10 +88,6 @@ def test_rbac_unauthenticated_requests_blocked(client: TestClient) -> None:
     res3 = client.get("/api/v1/auth/me")
     assert res3.status_code == 401
 
-    # Citizen report submission requires auth
-    res4 = client.post("/api/v1/reports", json={})
-    assert res4.status_code in (401, 422)
-
 
 def test_rbac_inactive_user_forbidden(client: TestClient) -> None:
     """Verify deactivated accounts receive 403 Forbidden even with valid token signature."""
@@ -148,14 +144,6 @@ def test_rbac_citizen_forbidden_on_restricted_actions(client: TestClient) -> Non
         headers=headers_citizen,
     )
     assert res_ver.status_code == 403
-
-    # 4. Citizen cannot update complaint status
-    res_comp = client.patch(
-        f"/api/v1/reports/{fake_id}/status",
-        json={"new_status": "RESOLVED"},
-        headers=headers_citizen,
-    )
-    assert res_comp.status_code == 403
 
 
 def test_rbac_contractor_cannot_verify_repairs(client: TestClient) -> None:

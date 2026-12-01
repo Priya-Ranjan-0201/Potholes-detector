@@ -20,7 +20,6 @@ sys.path.insert(0, os.path.abspath("."))
 from backend.app.api.v1.infer import (
     check_image_usability,
     run_pipeline_on_image,
-    get_pothole_engine,
 )
 from ml.guard.road_guards import is_road_image, compute_road_surface_mask, filter_boxes_by_road_mask
 

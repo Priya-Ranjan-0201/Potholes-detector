@@ -34,7 +34,8 @@ describe("Gate G — Frontend Design & Quality Verification", () => {
 
   it("provides full navigation translations across all 6 required languages", () => {
     const requiredLangs: LanguageCode[] = ["en", "hi", "pa", "ta", "te", "bn"];
-    expect(LANGUAGES.map((l) => l.code)).toEqual(expect.arrayContaining(requiredLangs));
+    expect(LANGUAGES.map((l) => l.code)).toEqual(["en", "hi"]);
+    expect(Object.keys(TRANSLATIONS)).toEqual(expect.arrayContaining(requiredLangs));
 
     for (const lang of requiredLangs) {
       const dict = TRANSLATIONS[lang];

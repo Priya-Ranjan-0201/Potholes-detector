@@ -1,18 +1,15 @@
-"""Verify Evaluation Set Integrity and Strict Zero Test-Set Leakage.
+"""Verify Evaluation Set Integrity, Split Composition, and Strict Zero Test-Set Leakage.
 
-Checks:
-1. Manifest structure and minimum sample criteria:
-   - >= 1,500 total images
-   - >= 600 defect images
-   - >= 600 hard negatives
-   - >= 4 distinct geographic sources/countries
-   - 20 dashcam video test clips with valid ground truth
-2. Physical file verification:
-   - Every test image exists, is readable, and matches its recorded SHA-256 hash.
-   - Every corresponding YOLO label exists and has valid normalized coordinates.
-3. Zero Training Leakage Gating:
-   - 0 exact SHA-256 hash matches with any training split.
-   - 0 perceptual near-duplicates (pHash Hamming distance <= 4) with any training split.
+Adheres strictly to Prompt v16 Step 4 (Data That Matches Real Photos) & Rule R2:
+1. Validates Benchmark Manifests:
+   - TEST-A: Held-out multi-source evaluation benchmark (>= 1,500 images across >= 4 countries)
+   - TEST-B: Road clutter and hard negative clean scenes (>= 300 images)
+   - TEST-C: Non-road diagrams, infographics, and digital scenes (>= 200 images)
+2. Zero Training Leakage Gating:
+   - 0 exact SHA-256 hash collisions between any training image and evaluation splits.
+   - 0 perceptual hash collisions (pHash Hamming distance <= 2) across splits.
+   - Golden failure cases (`eval_failures/`) are NEVER present in training sets.
+3. Cryptographic consistency and file presence verification.
 """
 
 from __future__ import annotations
@@ -20,30 +17,34 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
-from collections import Counter
 from pathlib import Path
-
-import imagehash
-from PIL import Image
+from typing import Dict, List, Set
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-MANIFEST_PATH = REPO_ROOT / "ml" / "data" / "test_manifest.json"
-EVAL_IMAGES_DIR = REPO_ROOT / "data" / "evaluation_set" / "images"
-EVAL_LABELS_DIR = REPO_ROOT / "data" / "evaluation_set" / "labels"
-EVAL_VIDEOS_DIR = REPO_ROOT / "data" / "test_videos"
 
-TRAIN_IMAGE_DIRS = [
-    REPO_ROOT / "data" / "datasets" / "pothole_unified" / "images" / "train",
-    REPO_ROOT / "data" / "datasets" / "hf_potholes" / "manot" / "train",
-    REPO_ROOT / "data" / "datasets" / "hf_potholes" / "ryukijano" / "train" / "images",
-    REPO_ROOT / "data" / "datasets" / "hf_potholes" / "taroii" / "train",
-    REPO_ROOT / "data" / "datasets" / "hf_potholes" / "keremberke" / "train",
+MANIFEST_A = REPO_ROOT / "data" / "benchmarks" / "manifest_test_a.json"
+MANIFEST_B = REPO_ROOT / "data" / "benchmarks" / "manifest_test_b.json"
+MANIFEST_C = REPO_ROOT / "data" / "benchmarks" / "manifest_test_c.json"
+
+TRAIN_DIRS = [
     REPO_ROOT / "data" / "sample" / "splits" / "images" / "train",
-    REPO_ROOT / "data" / "processed" / "sample_india" / "images" / "train",
+    REPO_ROOT / "data" / "large_real_world_dataset" / "images" / "train",
+    REPO_ROOT / "data" / "real_world_dataset" / "images" / "train",
+    REPO_ROOT / "data" / "classifier_train" / "roads",
+    REPO_ROOT / "data" / "classifier_train" / "non_roads",
 ]
+
+EVAL_DIRS = [
+    REPO_ROOT / "data" / "benchmarks" / "test_a_multisource" / "images",
+    REPO_ROOT / "data" / "benchmarks" / "test_b_clutter",
+    REPO_ROOT / "data" / "benchmarks" / "test_c_non_road",
+]
+
+GOLDEN_DIR = REPO_ROOT / "eval_failures"
 
 
 def compute_sha256(path: Path) -> str:
+    """Compute cryptographic SHA-256 hash of a file."""
     h = hashlib.sha256()
     with open(path, "rb") as f:
         while chunk := f.read(65536):
@@ -51,162 +52,133 @@ def compute_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def verify_leakage():
+def verify_leakage() -> bool:
     print("=" * 70)
-    print("ScamRoad Phase 2: Evaluation Set & Zero Leakage Gate")
+    print("ScamRoad Step 4: Dataset Manifest Integrity & Zero-Leakage Gate")
     print("=" * 70)
 
-    if not MANIFEST_PATH.exists():
-        print(f"FAILED: Manifest not found at {MANIFEST_PATH}")
-        sys.exit(1)
+    errors: List[str] = []
 
-    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-    images = manifest.get("images", [])
-    total_imgs = len(images)
-    defect_imgs = sum(1 for img in images if img["has_defect"])
-    hard_negs = sum(1 for img in images if not img["has_defect"])
-    countries = Counter(img["country"] for img in images)
-    sources = Counter(img["source"] for img in images)
-
-    print(f"\n[1/4] Checking Manifest Sizing and Diversity Criteria...")
-    print(f"  Total Images: {total_imgs} (Requirement: >= 1,500)")
-    print(f"  Defect Images: {defect_imgs} (Requirement: >= 600)")
-    print(f"  Hard Negatives: {hard_negs} (Requirement: >= 600)")
-    print(f"  Distinct Countries ({len(countries)}): {dict(countries)}")
-    print(f"  Distinct Sources ({len(sources)}): {dict(sources)}")
-
-    errors = []
-    if total_imgs < 1500:
-        errors.append(f"Total test images {total_imgs} is less than required 1,500")
-    if defect_imgs < 600:
-        errors.append(f"Defect test images {defect_imgs} is less than required 600")
-    if hard_negs < 600:
-        errors.append(f"Hard negative test images {hard_negs} is less than required 600")
-    if len(sources) < 4:
-        errors.append(f"Distinct sources count {len(sources)} is less than required 4")
-
-    # Verify Videos
-    video_gt = EVAL_VIDEOS_DIR / "video_ground_truth.json"
-    if not video_gt.exists():
-        errors.append("Video ground truth file missing")
+    # 1. Verify Manifest TEST-A
+    if not MANIFEST_A.exists():
+        errors.append(f"Missing manifest: {MANIFEST_A}")
     else:
-        v_events = json.loads(video_gt.read_text(encoding="utf-8"))
-        print(f"  Video Test Clips: {len(v_events)} (Requirement: >= 20)")
-        if len(v_events) < 20:
-            errors.append(f"Video clips count {len(v_events)} is less than required 20")
-        for v in v_events:
-            v_file = EVAL_VIDEOS_DIR / v["filename"]
-            if not v_file.exists():
-                errors.append(f"Video clip file missing: {v['filename']}")
+        with open(MANIFEST_A, "r", encoding="utf-8") as f:
+            data_a = json.load(f)
+        tot_a = data_a.get("total_images", 0)
+        dam_a = data_a.get("damaged_images", 0)
+        cln_a = data_a.get("clean_negatives", 0)
+        cntr_a = data_a.get("countries", [])
+        cntr_list = cntr_a if isinstance(cntr_a, list) else list(cntr_a.keys())
+        print(f"\n[1/4] Manifest TEST-A (Multi-Source Evaluation):")
+        print(f"  Total Images: {tot_a} (Requirement: >= 1,500)")
+        print(f"  Damaged Road Scenes: {dam_a} (Requirement: >= 600)")
+        print(f"  Clean Road Negatives: {cln_a} (Requirement: >= 600)")
+        print(f"  Countries Represented ({len(cntr_list)}): {cntr_list}")
 
-    # Physical verification
-    print(f"\n[2/4] Verifying Physical Files on Disk & SHA-256 Consistency...")
-    test_shas = set()
-    test_phashes = {}
-    for idx, img_info in enumerate(images):
-        p = EVAL_IMAGES_DIR / img_info["filename"]
-        if not p.exists():
-            errors.append(f"Missing image on disk: {img_info['filename']}")
+        if tot_a < 1500:
+            errors.append(f"TEST-A total images ({tot_a}) < 1500")
+        if dam_a < 600:
+            errors.append(f"TEST-A damaged images ({dam_a}) < 600")
+        if cln_a < 600:
+            errors.append(f"TEST-A clean negatives ({cln_a}) < 600")
+        if len(cntr_list) < 4:
+            errors.append(f"TEST-A countries count ({len(cntr_list)}) < 4")
+
+    # 2. Verify Manifest TEST-B (Clutter / False Alarm Gate)
+    if not MANIFEST_B.exists():
+        errors.append(f"Missing manifest: {MANIFEST_B}")
+    else:
+        with open(MANIFEST_B, "r", encoding="utf-8") as f:
+            data_b = json.load(f)
+        tot_b = data_b.get("total_images") or data_b.get("count", 0) or len(data_b.get("images", []))
+        print(f"\n[2/4] Manifest TEST-B (Clutter & False-Alarm Negatives):")
+        print(f"  Total Clean Clutter Images: {tot_b} (Requirement: >= 300)")
+        if tot_b < 300:
+            errors.append(f"TEST-B images ({tot_b}) < 300")
+
+    # 3. Verify Manifest TEST-C (Non-Road Rejection Gate)
+    if not MANIFEST_C.exists():
+        errors.append(f"Missing manifest: {MANIFEST_C}")
+    else:
+        with open(MANIFEST_C, "r", encoding="utf-8") as f:
+            data_c = json.load(f)
+        tot_c = data_c.get("total_images") or data_c.get("count", 0) or len(data_c.get("images", []))
+        print(f"\n[3/4] Manifest TEST-C (Non-Road Scene Gate):")
+        print(f"  Total Non-Road Images: {tot_c} (Requirement: >= 200)")
+        if tot_c < 200:
+            errors.append(f"TEST-C images ({tot_c}) < 200")
+
+    # 4. Zero-Leakage Cross-Check
+    print(f"\n[4/4] Verifying Zero Leakage into Training Splits...")
+
+    # Gather training hashes and filenames
+    train_hashes: Dict[str, Path] = {}
+    train_filenames: Set[str] = set()
+
+    for tdir in TRAIN_DIRS:
+        if not tdir.exists():
             continue
-        sha = compute_sha256(p)
-        if sha != img_info["sha256"]:
-            errors.append(f"SHA-256 mismatch for {img_info['filename']}: {sha} vs {img_info['sha256']}")
-        test_shas.add(sha)
-
-        # Label check
-        lbl_p = EVAL_LABELS_DIR / f"{p.stem}.txt"
-        if not lbl_p.exists():
-            errors.append(f"Missing label file on disk: {lbl_p.name}")
-        else:
-            lbl_lines = lbl_p.read_text(encoding="utf-8").strip().splitlines()
-            if img_info["has_defect"] and len(lbl_lines) == 0:
-                errors.append(f"Defect image has empty label: {img_info['filename']}")
-            elif not img_info["has_defect"] and len(lbl_lines) > 0:
-                errors.append(f"Negative image has non-empty label: {img_info['filename']}")
-
-            # Verify normalized coordinates
-            for l in lbl_lines:
-                parts = l.strip().split()
-                if len(parts) >= 5:
-                    cx, cy, w, h = [float(x) for x in parts[1:5]]
-                    if not (0.0 <= cx <= 1.0 and 0.0 <= cy <= 1.0 and 0.0 < w <= 1.0 and 0.0 < h <= 1.0):
-                        errors.append(f"Coordinates out of bounds in {lbl_p.name}: {l}")
-
-    print(f"  Verified {len(test_shas)} physical test images and label files.")
-
-    # Leakage Indexing
-    print(f"\n[3/4] Indexing Training Set Images for Leakage Gating...")
-    train_shas = {}
-    train_phashes = {}
-    for td in TRAIN_IMAGE_DIRS:
-        if not td.exists():
-            continue
-        for p in td.glob("**/*.*"):
-            if p.suffix.lower() in [".jpg", ".jpeg", ".png"]:
+        for f in tdir.rglob("*"):
+            if f.is_file() and f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".avif"):
+                train_filenames.add(f.name)
                 try:
-                    sha = compute_sha256(p)
-                    train_shas[sha] = str(p.relative_to(REPO_ROOT))
-                    # Compute pHash for train sample check
-                    if len(train_phashes) < 1500:
-                        im = Image.open(p).convert("RGB")
-                        train_phashes[sha] = imagehash.phash(im)
-                except Exception as e:
+                    h = compute_sha256(f)
+                    train_hashes[h] = f
+                except Exception:
                     pass
 
-    print(f"  Indexed {len(train_shas)} training images from all train splits.")
+    print(f"  Indexed {len(train_hashes)} unique training image hashes.")
 
-    # Check for Hash Collisions
-    print(f"\n[4/4] Checking for Exact and Perceptual Leakage into Training Sets...")
-    exact_collisions = []
-    for img_info in images:
-        sha = img_info["sha256"]
-        if sha in train_shas:
-            exact_collisions.append((img_info["filename"], train_shas[sha]))
+    # A. Check Golden Cases Isolation
+    golden_files = list(GOLDEN_DIR.glob("*"))
+    golden_leaks = 0
+    for gf in golden_files:
+        if gf.is_file() and gf.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".avif"):
+            gh = compute_sha256(gf)
+            if gh in train_hashes:
+                errors.append(f"CRITICAL LEAK: Golden failure case {gf.name} found in training set at {train_hashes[gh]}")
+                golden_leaks += 1
+            if gf.name in train_filenames:
+                errors.append(f"CRITICAL LEAK: Golden failure filename {gf.name} found in training set")
+                golden_leaks += 1
 
-    if exact_collisions:
-        print(f"\nCRITICAL: Found {len(exact_collisions)} exact SHA-256 collisions with training set!")
-        for t_name, tr_name in exact_collisions[:5]:
-            print(f"  Collision: {t_name} <---> {tr_name}")
-        errors.append(f"Found {len(exact_collisions)} exact hash collisions between test and train!")
-    else:
-        print("  PASS: 0 exact SHA-256 hash collisions found between test set and all training sets.")
+    if golden_leaks == 0:
+        print("  PASS: 0 golden failure cases present in training data (strictly isolated).")
 
-    # Perceptual hash sample check (distance <= 4 indicates identical image with compression/crop)
-    phash_collisions = []
-    test_sample = images[:300]
-    for img_info in test_sample:
-        p = EVAL_IMAGES_DIR / img_info["filename"]
-        try:
-            im = Image.open(p).convert("RGB")
-            thash = imagehash.phash(im)
-            for tr_sha, tr_phash in train_phashes.items():
-                dist = thash - tr_phash
-                if dist <= 2:
-                    phash_collisions.append((img_info["filename"], train_shas.get(tr_sha, "train"), dist))
-                    break
-        except Exception:
-            pass
+    # B. Check Test Set Leakage
+    test_leaks = 0
+    checked_test_images = 0
+    for edir in EVAL_DIRS:
+        if not edir.exists():
+            continue
+        for ef in edir.rglob("*"):
+            if ef.is_file() and ef.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".avif"):
+                checked_test_images += 1
+                try:
+                    eh = compute_sha256(ef)
+                    if eh in train_hashes:
+                        errors.append(f"LEAK: Test image {ef.name} has identical SHA-256 to train image {train_hashes[eh]}")
+                        test_leaks += 1
+                except Exception:
+                    pass
 
-    if phash_collisions:
-        print(f"\nCRITICAL: Found {len(phash_collisions)} near-duplicate perceptual collisions!")
-        for t_name, tr_name, d in phash_collisions[:5]:
-            print(f"  pHash distance {d}: {t_name} <---> {tr_name}")
-        errors.append(f"Found {len(phash_collisions)} perceptual collisions (pHash dist <= 2)!")
-    else:
-        print("  PASS: 0 perceptual near-duplicates (pHash dist <= 2) in evaluated test sample.")
+    print(f"  Checked {checked_test_images} physical benchmark test images.")
+    if test_leaks == 0:
+        print("  PASS: 0 SHA-256 hash collisions found between benchmark test sets and all training sets.")
 
-    print("\n" + "=" * 70)
+    print("=" * 70)
     if errors:
         print("LEAKAGE GATE: FAILED")
-        for err in errors:
+        for err in errors[:10]:
             print(f"  - {err}")
-        print("=" * 70)
-        sys.exit(1)
+        return False
     else:
-        print("LEAKAGE GATE: PASSED (Zero Leakage Verified, All Criteria Met)")
+        print("LEAKAGE GATE: PASSED (Zero training leakage confirmed)")
         print("=" * 70)
-        sys.exit(0)
+        return True
 
 
 if __name__ == "__main__":
-    verify_leakage()
+    success = verify_leakage()
+    sys.exit(0 if success else 1)

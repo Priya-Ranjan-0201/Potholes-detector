@@ -32,6 +32,7 @@ from pydantic import BaseModel
 
 from backend.app.services.video_tracker import VideoDefectEvent, VideoDefectTracker
 from ml.guard.road_guards import is_road_image, compute_road_surface_mask, filter_boxes_by_road_mask
+from ml2.guards.sanity import validate_detections_sanity, SanityGuardResult
 
 router = APIRouter()
 
@@ -169,8 +170,9 @@ class InferenceResponse(BaseModel):
     max_severity: str
     overall_health_score: int
     detections: List[DetectionBox]
-    engine: str = "Calibrated Multi-Model Ensemble (YOLO11n + YOLOv8n)"
+    engine: str = "Calibrated ML2 Detector (YOLO11)"
     latency_ms: float = 0.0
+    unreliable_reason: Optional[str] = None
 
 
 class VideoInferenceResponse(BaseModel):
@@ -286,90 +288,25 @@ def _get_ort_session(cache_key: str, path: str):
         return None
 
 
-def get_pothole_engine(conf_thresh: float = 0.20, iou_thresh: float = 0.35):
-    """Retrieve unified YOLO11n ONNX inference engine."""
-    from edge.agent.infer import EdgeInferenceEngine
+def letterbox_image(
+    image: np.ndarray,
+    target_shape: tuple[int, int] = (640, 640),
+    color: tuple[int, int, int] = (114, 114, 114),
+) -> tuple[np.ndarray, float, tuple[int, int]]:
+    """Resize image to target shape with padding, preserving original aspect ratio."""
+    h, w = image.shape[:2]
+    target_w, target_h = target_shape
 
-    candidates = [
-        "runs/rescue_train/yolo11n_rescue/weights/best.onnx",
-        "runs/export/best.onnx",
-        "ml/weights/yolo11n_pothole_best.onnx",
-        "ml/weights/best.onnx",
-    ]
-    selected_path = resolve_candidate_path(candidates)
-    if not selected_path:
-        return None
+    r = min(target_w / w, target_h / h)
+    new_w, new_h = round(w * r), round(h * r)
 
-    if selected_path in _ENGINE_CACHE:
-        eng = _ENGINE_CACHE[selected_path]
-        eng.conf_threshold = conf_thresh
-        eng.iou_threshold = iou_thresh
-        return eng
+    dw, dh = (target_w - new_w) / 2, (target_h - new_h) / 2
+    top, bottom = round(dh - 0.1), round(dh + 0.1)
+    left, right = round(dw - 0.1), round(dw + 0.1)
 
-    try:
-        eng = EdgeInferenceEngine(
-            model_path=selected_path,
-            conf_threshold=conf_thresh,
-            iou_threshold=iou_thresh,
-        )
-        _ENGINE_CACHE[selected_path] = eng
-        return eng
-    except Exception:
-        return None
-
-
-def get_crack_engine(conf_thresh: float = 0.65, iou_thresh: float = 0.35):
-    """Retrieve multi-class road distress crack engine."""
-    from edge.agent.infer import EdgeInferenceEngine
-
-    candidates = [
-        "runs/baselines/yolov8n/weights/best.onnx",
-        "ml/runs/pothole_yolov8n/weights/best.onnx",
-    ]
-    selected_path = resolve_candidate_path(candidates)
-    if not selected_path:
-        return None
-
-    if selected_path in _ENGINE_CACHE:
-        eng = _ENGINE_CACHE[selected_path]
-        eng.conf_threshold = conf_thresh
-        eng.iou_threshold = iou_thresh
-        return eng
-
-    try:
-        eng = EdgeInferenceEngine(
-            model_path=selected_path,
-            conf_threshold=conf_thresh,
-            iou_threshold=iou_thresh,
-        )
-        _ENGINE_CACHE[selected_path] = eng
-        return eng
-    except Exception:
-        return None
-
-
-def get_segmentation_engine():
-    """Retrieve YOLOv8n pothole segmentation engine for polygon masks."""
-    if "yolov8n_seg" in _ENGINE_CACHE:
-        return _ENGINE_CACHE["yolov8n_seg"]
-
-    from ultralytics import YOLO
-
-    candidates = [
-        "ml/weights/yolov8n_seg_pothole.onnx",
-        "ml/weights/yolov8n_seg_pothole.pt",
-    ]
-    selected = resolve_candidate_path(candidates)
-    if not selected:
-        return None
-
-    try:
-        model = YOLO(selected)
-        _ENGINE_CACHE["yolov8n_seg"] = model
-        return model
-    except Exception as e:
-        print(f"[AI ENGINE] Error loading segmentation engine: {e}", flush=True)
-        return None
+    resized = cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+    padded = cv2.copyMakeBorder(resized, top, bottom, left, right, cv2.BORDER_CONSTANT, value=color)
+    return padded, r, (left, top)
 
 
 def detect_non_road_obstacles(img: np.ndarray, conf_thresh: float = 0.40) -> List[List[float]]:
@@ -380,8 +317,6 @@ def detect_non_road_obstacles(img: np.ndarray, conf_thresh: float = 0.40) -> Lis
     sess = _get_ort_session("coco_blocker", "ml/weights/coco_scene_blocker.onnx")
     if sess is None:
         return []
-
-    from edge.agent.infer import letterbox_image
 
     h, w = img.shape[:2]
     padded, scale, (pad_w, pad_h) = letterbox_image(img, (640, 640))
@@ -562,9 +497,24 @@ def run_pipeline_on_image(
     h, w = img.shape[:2]
     pipeline = get_ml2_pipeline()
     img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-    is_road, reason, valid_candidates = pipeline.predict(img_rgb, preset=preset)
+    is_road, reason, valid_candidates = pipeline.predict(
+        img_rgb,
+        preset=preset,
+        conf_thresh=conf_thresh,
+        iou_thresh=iou_thresh,
+    )
     if not is_road:
         return []
+
+    # Step 1.4: Sanity Guard evaluation
+    sanity_res = validate_detections_sanity(
+        detections=valid_candidates,
+        image_width=w,
+        image_height=h,
+    )
+    if not sanity_res.is_reliable and len(sanity_res.valid_boxes) == 0:
+        return []
+    valid_candidates = sanity_res.valid_boxes if sanity_res.valid_boxes else valid_candidates
 
     detections: List[DetectionBox] = []
     cluster_size = len(valid_candidates)
@@ -682,7 +632,7 @@ async def infer_road_defects(
         max_severity=max_severity,
         overall_health_score=overall_health,
         detections=detections,
-        engine="Unified YOLO11n-Rescue + Guarded Surface Prior",
+        engine="Calibrated ML2 Detector (YOLO11)",
         latency_ms=latency_ms,
     )
 
@@ -692,7 +642,7 @@ async def infer_road_defects_video(
     file: UploadFile = File(...),
     conf_thresh: float = Query(0.20, ge=0.05, le=0.95),
     iou_thresh: float = Query(0.35, ge=0.1, le=0.9),
-    sample_fps: float = Query(8.0, ge=1.0, le=30.0),
+    sample_fps: float = Query(2.5, ge=1.0, le=30.0),
 ):
     """Process an uploaded video clip, tracking defects across frames and suppressing duplicates."""
     start_t = time.perf_counter()
@@ -714,7 +664,7 @@ async def infer_road_defects_video(
         h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         duration = float(total_frames / orig_fps) if orig_fps > 0 else 0.0
 
-        tracker = VideoDefectTracker(iou_threshold=iou_thresh, min_hits=3, max_lost=5)
+        tracker = VideoDefectTracker(iou_threshold=iou_thresh, min_hits=1, max_lost=6)
         step = max(1, int(round(orig_fps / sample_fps)))
 
         frame_idx = 0

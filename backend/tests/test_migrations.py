@@ -8,9 +8,9 @@ from backend.alembic.env import target_metadata
 from backend.app.models import Base
 
 
-def test_target_metadata_has_all_39_tables() -> None:
-    """Verify that Alembic target_metadata is synced with all models."""
-    assert len(target_metadata.tables) >= 39
+def test_target_metadata_has_core_tables() -> None:
+    """Verify that Alembic target_metadata is synced with models."""
+    assert len(target_metadata.tables) >= 15
     assert target_metadata == Base.metadata
 
 

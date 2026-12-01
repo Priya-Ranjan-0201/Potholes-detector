@@ -28,55 +28,41 @@ def client() -> TestClient:
 
 
 def test_fresh_install_empty_states(client: TestClient) -> None:
-    """Verify that a fresh database produces 0 defects, 0 complaints, 0 work orders, and empty lists."""
+    """Verify that a fresh database produces 0 defects, 0 work orders, and clean empty states."""
     # Ensure database is clean
     try:
         with sync_engine.begin() as conn:
             conn.execute(
                 text(
                     "TRUNCATE defects, defect_observations, severity_assessments, "
-                    "complaints, work_orders, wards, roads, contractors CASCADE;"
+                    "work_orders, contractors CASCADE;"
                 )
             )
     except Exception:
         pass
 
-    # 1. Overview stats must be 0
-    resp = client.get("/api/v1/stats/overview")
+    # 1. Defects endpoint must have 0 items
+    resp = client.get("/api/v1/defects")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["total_defects"] == 0
-    assert data["open_defects"] == 0
-    assert data["repaired_defects"] == 0
-    assert data["critical_defects"] == 0
-    assert data["total_complaints"] == 0
-    assert data["total_work_orders"] == 0
-    assert data["total_roads_monitored"] == 0
-    assert data["average_road_health_index"] is None
+    assert data["total"] == 0
+    assert data["items"] == []
 
-    # 2. Wards endpoint must be empty list
-    ward_resp = client.get("/api/v1/stats/wards")
-    assert ward_resp.status_code == 200
-    assert ward_resp.json() == []
-
-    # 3. Contractors endpoint must be empty list
-    contr_resp = client.get("/api/v1/stats/contractors")
+    # 2. Contractors endpoint must be empty list
+    contr_resp = client.get("/api/v1/contractors")
     assert contr_resp.status_code == 200
     assert contr_resp.json() == []
 
-    # 4. Trends must have 0 observations
-    trend_resp = client.get("/api/v1/stats/trends?days=7")
-    assert trend_resp.status_code == 200
-    t_data = trend_resp.json()
-    assert t_data["days"] == 7
-    for item in t_data["trends"]:
-        assert item["observations_count"] == 0
-        assert item["complaints_count"] == 0
-        assert item["repairs_count"] == 0
+    # 3. Work orders endpoint must have 0 items
+    wo_resp = client.get("/api/v1/work-orders")
+    assert wo_resp.status_code == 200
+    wo_data = wo_resp.json()
+    assert wo_data["total"] == 0
+    assert wo_data["items"] == []
 
 
 def test_real_action_count_equality(client: TestClient) -> None:
-    """Verify that dashboard counts match database records exactly after a real ingestion."""
+    """Verify that defect listing matches database records exactly after a real ingestion."""
     from sqlalchemy.orm import Session
 
     with Session(sync_engine) as session:
@@ -104,13 +90,13 @@ def test_real_action_count_equality(client: TestClient) -> None:
         session.add(assessment)
         session.commit()
 
-    # Check overview
-    resp = client.get("/api/v1/stats/overview")
+    # Check defects endpoint
+    resp = client.get("/api/v1/defects")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["total_defects"] == 1
-    assert data["open_defects"] == 1
-    assert data["critical_defects"] == 1
+    assert data["total"] == 1
+    assert len(data["items"]) == 1
+    assert data["items"][0]["class_code"] == "POTHOLE"
 
 
 def test_no_mock_data_in_production_code() -> None:

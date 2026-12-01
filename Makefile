@@ -17,6 +17,7 @@ help:  ## Show this help
 	@Write-Host "  setup        - Install full stack dependencies"
 	@Write-Host "  setup-ml     - Install pinned ML training dependencies (requirements.txt)"
 	@Write-Host "  dev          - Start Docker Compose dev stack"
+	@Write-Host "  score        - Run fast dev-set benchmark evaluation and metamorphic consistency"
 	@Write-Host "  down         - Stop Docker Compose"
 	@Write-Host "  lint         - Run ruff, black --check, mypy"
 	@Write-Host "  format       - Auto-format with ruff and black"
@@ -29,6 +30,11 @@ help:  ## Show this help
 	@Write-Host "  export       - Export model to ONNX"
 	@Write-Host "  bench        - Run edge benchmarks"
 	@Write-Host "  clean        - Remove caches and temp files"
+
+# --- Scoring & Metamorphic Safety Net ---------------------------------------
+.PHONY: score
+score:  ## Run fast dev-set benchmark evaluation and metamorphic consistency checks
+	$(PYTHON) scripts/score.py
 
 # --- Setup ------------------------------------------------------------------
 .PHONY: setup
@@ -123,7 +129,7 @@ report:  ## Generate comprehensive AI evaluation report
 .PHONY: reproduce
 reproduce:  ## Run clean reproduction check across all gates
 	$(PYTHON) scripts/gate_a_verify_golden.py
-	$(PYTHON) -m pytest backend/tests/test_gate_a_golden_regressions.py backend/tests/test_gate_b_road_only.py backend/tests/test_gate_c_accuracy.py backend/tests/test_gate_d_india_coverage.py backend/tests/test_gate_e_human_review.py backend/tests/test_gate_f_pilot_validation.py backend/tests/test_gate_g_frontend.py -v
+	$(PYTHON) -m pytest backend/tests/test_gate_2_parity_and_formats.py backend/tests/test_gate_3_pipeline_stages.py backend/tests/test_gate_4_data_and_leakage.py backend/tests/test_gate_a_golden_regressions.py backend/tests/test_gate_b_road_only.py backend/tests/test_gate_c_accuracy.py backend/tests/test_gate_d_india_coverage.py backend/tests/test_gate_e_human_review.py backend/tests/test_gate_f_pilot_validation.py backend/tests/test_gate_g_frontend.py -v
 
 # --- Utilities --------------------------------------------------------------
 .PHONY: clean

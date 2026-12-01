@@ -21,7 +21,9 @@ import onnxruntime as ort
 
 from ml2.guards.input_gate import InputGate
 from ml2.guards.obstacle_filter import ObstacleFilter
+from ml2.guards.puddle_classifier import PuddleCropClassifier
 from ml2.guards.road_mask import RoadSurfaceSegmenter
+from ml2.pipeline.output_formatter import PipelineResult, format_pipeline_output
 from ml2.pipeline.wbf import weighted_boxes_fusion
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +44,7 @@ class ML2DetectorPipeline:
         self.input_gate = InputGate()
         self.obstacle_filter = ObstacleFilter()
         self.road_segmenter = RoadSurfaceSegmenter(horizon_cutoff_pct=0.385, min_overlap_pct=0.35)
+        self.puddle_classifier = PuddleCropClassifier()
 
         # 2. Locate trained detector models
         opts = ort.SessionOptions()
@@ -80,7 +83,11 @@ class ML2DetectorPipeline:
         self.model_path = str(bal_path)
 
     def predict(
-        self, img_rgb: np.ndarray, preset: str = "balanced"
+        self,
+        img_rgb: np.ndarray,
+        preset: str = "balanced",
+        conf_thresh: Optional[float] = None,
+        iou_thresh: Optional[float] = None,
     ) -> Tuple[bool, str, List[Dict[str, Any]]]:
         """Runs the complete ML2 pipeline on an RGB image array.
 
@@ -88,11 +95,13 @@ class ML2DetectorPipeline:
             (is_road_photo: bool, rejection_reason: str, detections: List[Dict])
         """
         # --- Stage 5: Input Gate ---
+        h, w = img_rgb.shape[:2]
         is_road, reason = self.input_gate.evaluate(img_rgb)
         if not is_road:
-            return False, reason, []
+            return format_pipeline_output(
+                False, reason, [], [], preset=preset, img_width=w, img_height=h
+            )
 
-        h, w = img_rgb.shape[:2]
         img_bgr = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
         hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
         gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
@@ -102,18 +111,22 @@ class ML2DetectorPipeline:
         lap_var = cv2.Laplacian(gray, cv2.CV_64F).var()
 
         # Calibrated Preset Thresholds
-        if preset == "high_precision":
-            conf_thresh = 0.45
-            crack_thresh = 0.45
-            dep_thresh = 0.45
-        elif preset == "high_recall":
-            conf_thresh = 0.20
-            crack_thresh = 0.25
-            dep_thresh = 0.25
-        else:  # balanced
-            conf_thresh = 0.35
-            crack_thresh = 0.35
-            dep_thresh = 0.35
+        if conf_thresh is None:
+            if preset == "high_precision":
+                conf_thresh = 0.45
+                crack_thresh = 0.45
+                dep_thresh = 0.45
+            elif preset == "high_recall":
+                conf_thresh = 0.16
+                crack_thresh = 0.20
+                dep_thresh = 0.20
+            else:  # balanced
+                conf_thresh = 0.35
+                crack_thresh = 0.35
+                dep_thresh = 0.35
+        else:
+            crack_thresh = max(0.18, float(conf_thresh))
+            dep_thresh = max(0.18, float(conf_thresh))
 
         # Letterbox 640x640
         scale = min(640.0 / h, 640.0 / w)
@@ -158,8 +171,8 @@ class ML2DetectorPipeline:
             bw_px, bh_px = x2 - x1, y2 - y1
             area_ratio = (bw_px * bh_px) / (w * h)
             cx_box = (x1 + x2) / 2.0
-            # Border artifact rejection: ignore spurious slice artifacts hugging image perimeter
-            if ((x1 <= 3 or x2 >= w - 3) and c < 0.45) or cx_box < 0.03 * w or cx_box > 0.97 * w:
+            # Border artifact rejection: allow side/shoulder potholes right up to image edges
+            if ((x1 <= 2 or x2 >= w - 2) and c < 0.20) or cx_box < 0.01 * w or cx_box > 0.99 * w:
                 continue
             # Horizon noise rejection: upper 12% should not have weak detections
             if y2 < h * 0.12 and c < 0.55:
@@ -239,7 +252,7 @@ class ML2DetectorPipeline:
                 bw_px, bh_px = x2 - x1, y2 - y1
                 area_ratio = (bw_px * bh_px) / (w * h)
                 cx_box = (x1 + x2) / 2.0
-                if ((x1 <= 3 or x2 >= w - 3) and c < 0.45) or cx_box < 0.03 * w or cx_box > 0.97 * w:
+                if ((x1 <= 2 or x2 >= w - 2) and c < 0.20) or cx_box < 0.01 * w or cx_box > 0.99 * w:
                     continue
                 if y2 < h * 0.12 and c < 0.55:
                     continue
@@ -293,14 +306,20 @@ class ML2DetectorPipeline:
                     })
 
         if not candidates:
-            return True, "ok", []
+            return format_pipeline_output(
+                True, "ok", [], [], preset=preset, img_width=w, img_height=h
+            )
 
         # --- Stage 6: Weighted Boxes Fusion (WBF) ---
+        wbf_skip = min(float(conf_thresh), 0.16)
+        wbf_iou = float(iou_thresh) if iou_thresh is not None else 0.40
         fused_candidates = weighted_boxes_fusion(
-            candidates, iou_thr=0.40, skip_box_thr=conf_thresh
+            candidates, iou_thr=wbf_iou, skip_box_thr=wbf_skip
         )
         if not fused_candidates:
-            return True, "ok", []
+            return format_pipeline_output(
+                True, "ok", [], [], preset=preset, img_width=w, img_height=h
+            )
 
         # --- Stage 4: Person / Vehicle / Obstacle Subtraction ---
         after_obstacles, _ = self.obstacle_filter.filter_defects(
@@ -310,4 +329,28 @@ class ML2DetectorPipeline:
         # --- Stage 3: Road Surface Mask Prior Filtering ---
         final_boxes, _ = self.road_segmenter.filter_defects(after_obstacles, img_bgr)
 
-        return True, "ok", final_boxes
+        # --- Stage H: Puddle vs Water-filled Pothole Disambiguation ---
+        filtered_defects = []
+        for d in final_boxes:
+            if d.get("label") == "POTHOLE":
+                bx = d["box"]
+                y1_c, y2_c = max(0, int(bx[1])), min(h, int(bx[3]))
+                x1_c, x2_c = max(0, int(bx[0])), min(w, int(bx[2]))
+                crop = img_bgr[y1_c:y2_c, x1_c:x2_c]
+                if crop.size > 0:
+                    puddle_res = self.puddle_classifier.classify_crop(crop)
+                    if (
+                        not puddle_res["is_water_filled_pothole"]
+                        and puddle_res["reflection_ratio"] > 0.65
+                        and puddle_res.get("rim_gradient", 0.0) < 8.0
+                    ):
+                        continue  # Harmless smooth surface water puddle rejected
+            filtered_defects.append(d)
+
+        # Track uncertain detections in margin [0.20, conf_thresh)
+        uncertain_candidates = [c for c in candidates if 0.20 <= c.get("conf", 0.0) < conf_thresh]
+
+        # --- Stage I: Structured Output ---
+        return format_pipeline_output(
+            True, "ok", filtered_defects, uncertain_candidates, preset=preset, img_width=w, img_height=h
+        )

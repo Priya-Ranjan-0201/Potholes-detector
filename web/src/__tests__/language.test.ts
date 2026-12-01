@@ -2,10 +2,10 @@ import { describe, it, expect } from "vitest";
 import { TRANSLATIONS, LANGUAGES, LanguageCode } from "../context/LanguageContext";
 
 describe("Multilingual Language System", () => {
-  it("defines all 6 supported Indian regional languages", () => {
-    expect(LANGUAGES).toHaveLength(6);
+  it("ships English and Hindi in the active UI while keeping regional translation dictionaries intact", () => {
+    expect(LANGUAGES).toHaveLength(2);
     const codes = LANGUAGES.map((l) => l.code);
-    expect(codes).toEqual(["en", "hi", "pa", "ta", "te", "bn"]);
+    expect(codes).toEqual(["en", "hi"]);
   });
 
   it("contains 100% dictionary key coverage for every language compared to English", () => {

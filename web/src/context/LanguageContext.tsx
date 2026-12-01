@@ -11,10 +11,6 @@ export interface LanguageOption {
 export const LANGUAGES: LanguageOption[] = [
   { code: "en", label: "English", nativeName: "English" },
   { code: "hi", label: "Hindi", nativeName: "हिन्दी" },
-  { code: "pa", label: "Punjabi", nativeName: "ਪੰਜਾਬੀ" },
-  { code: "ta", label: "Tamil", nativeName: "தமிழ்" },
-  { code: "te", label: "Telugu", nativeName: "తెలుగు" },
-  { code: "bn", label: "Bengali", nativeName: "বাংলা" },
 ];
 
 export const TRANSLATIONS: Record<LanguageCode, Record<string, string>> = {

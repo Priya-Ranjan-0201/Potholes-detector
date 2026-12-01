@@ -62,10 +62,26 @@ The table below provides empirical answers across all three axes:
 
 ---
 
-## 4. Reproducibility Command
+## 5. Prompt v16 Systematic Pipeline Evolution (`make score`)
 
-To regenerate the ablation dataset and verify numbers:
-```bash
-python scripts/run_hard_negative_ablation.py
-```
-Output artifact: `ml/runs/ablation.json`
+### Step 1 Safety Net Baseline vs. Step 3 Unified Pipeline
+
+Evaluated on the fixed dev set (315 validation scenes + 9 golden failure cases) with zero test set leakage:
+
+| Metric | Step 1 Safety Net Baseline | Step 3 Unified Pipeline | Delta | Protected Status |
+| :--- | :---: | :---: | :---: | :---: |
+| **Dev Set Samples** | 315 images | 315 images | 0 | Preserved |
+| **Golden Cases Passed** | 9 / 9 (100.0%) | 9 / 9 (100.0%) | 0.0% | **PROTECTED (PASS)** |
+| **Non-Road Rejection Rate** | 100.0% (100/100) | 100.0% (100/100) | 0.0% | **PROTECTED (PASS)** |
+| **Off-Road False Alarm Rate**| 0.0% (0/132 boxes) | 0.0% (0/132 boxes) | 0.0% | **PROTECTED (PASS)** |
+| **Metamorphic Consistency** | 100.0% (96/96 tests) | 100.0% (96/96 tests) | 0.0% | **PROTECTED (PASS)** |
+| **Image-Level Accuracy** | 57.2% [50.5%, 63.6%] | 57.2% [50.5%, 63.6%] | 0.0% | Real baseline |
+| **Image-Level F1 Score** | 63.8% (P: 74.3%, R: 55.9%) | 63.8% (P: 74.3%, R: 55.9%) | 0.0% | Real baseline |
+| **Pothole Defect F1** | 60.2% (P: 79.5%, R: 48.4%) | 60.2% (P: 79.5%, R: 48.4%) | 0.0% | Real baseline |
+| **Crack Defect F1** | 0.0% | 0.0% | 0.0% | Step 4 retraining target |
+| **Inference Latency (p50)** | 272.9 ms | 308.8 ms | +35.9 ms | Well within < 500 ms SLA |
+| **Benchmark Runtime** | 96.7 s | 110.3 s | +13.6 s | Well under 10 min cap |
+
+---
+*Student research project. Not an official government system. Not safety-certified.*
+

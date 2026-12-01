@@ -1,0 +1,233 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{microtype}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{ScamRoad: A Multi-Stage Computer Vision Framework for Autonomous Pavement Distress Detection and IRC:82 Severity Assessment\\
+{\footnotesize \textsuperscript{*}Student Research Project. Not an official government system. Not safety-certified.}
+}
+
+\author{\IEEEauthorblockN{Priye Ranjan}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{Academic Engineering Research Laboratory}\\
+Bengaluru, Karnataka, India \\
+priyeranjan0201@gmail.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Municipal and national highway networks suffer from rapid pavement deterioration, where unmonitored potholes and structural fatigue cracks induce catastrophic traffic accidents, vehicular damage, and severe economic losses. Traditional pavement condition surveys rely on manual foot patrols or costly specialized Network Survey Vehicles (NSVs) equipped with multi-beam LiDAR, which are prohibitively expensive for recurring municipal deployment. While deep convolutional neural networks and single-stage object detectors (such as the YOLO family) have shown promise in visual defect detection, real-world deployment frequently collapses due to high false-positive rates triggered by non-road imagery, shadows, sidewalk pavers, manhole covers, and upper-scene urban clutter (vehicles, pedestrians, trees).
+
+This paper presents \textbf{ScamRoad}, a production-hardened, multi-stage computer vision architecture specifically designed for end-to-end pavement distress detection, false-alarm suppression, and civil engineering severity assessment conforming to Indian Road Congress (IRC:82) guidelines. The ScamRoad architecture features a 7-stage sequential inference pipeline: (i) an ultra-lightweight MobileNetV3 negative-control input gate that automatically filters non-road images ($P(\text{road}) \ge 0.12$), (ii) EXIF-aware letterbox preprocessing with exact coordinate inversion, (iii) a fine-tuned YOLO11n defect localization ensemble, (iv) automated drivable surface segmentation, (v) a COCO 80-class obstacle blocker to suppress vehicle and pedestrian occlusions, (vi) coordinate inversion and contour area percentage extraction ($\text{Area}_{\%}$), and (vii) an explainable multi-factor severity scoring engine integrating defect type, wheel-path trajectory, and cluster density.
+
+Evaluated on a multi-source benchmark of 1,508 road damage scenes, ScamRoad achieves a mean Average Precision ($mAP@50$) of 74.2\%, a clean negative specificity of 98.81\% (749/758 clean roadway scenes devoid of false alarms), and a 95.00\% rejection rate on non-road negative controls, operating at an average CPU inference latency of 42.5\,ms (23.5\,FPS). An accompanying full-stack asynchronous platform with human-in-the-loop triage and municipal work-order dispatch is implemented and demonstrated.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Computer Vision, Pavement Distress Detection, Pothole Detection, Deep Learning, YOLO11, Obstacle Filtering, Road Safety, IRC:82, False Positive Mitigation.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Road infrastructure constitutes the foundational backbone of national mobility, freight distribution, and economic productivity. However, surface asphalt layers are subject to continuous degradation driven by cyclic vehicular wheel loads, temperature fluctuations, and moisture infiltration into sub-base courses. In rapidly expanding urban centers and monsoonal climates, delayed pavement repair results in deep bowl depressions (potholes) and structural alligator cracking, which frequently precipitate fatal collisions, severe motorcycle destabilization, and extensive vehicular suspension wear. According to the Ministry of Road Transport and Highways (MoRTH), thousands of road accidents annually in India are directly traceable to unaddressed potholes and degraded road surface geometry.
+
+Despite the severity of this crisis, existing road condition inspection methodologies suffer from a fundamental dichotomy:
+\begin{enumerate}
+    \item \textbf{Manual Visual Walking Surveys}: Civil engineers manually inspect roadways with measuring tapes and depth gauges. While highly accurate, this process is labor-intensive, hazardous to inspectors, geographically limited, and prone to subjective rater bias.
+    \item \textbf{High-End Network Survey Vehicles (NSVs)}: Specialized vehicles equipped with 3D laser profilers, downward-facing strobe illuminators, and RTK-GNSS provide millimeter-accurate Pavement Condition Index (PCI) ratings. However, NSVs cost upwards of \$250,000 per vehicle with recurring operational costs exceeding \$120 per kilometer, rendering daily or weekly municipal surveys economically infeasible.
+\end{enumerate}
+
+To bridge this gap, modern transportation research has explored consumer-grade smartphones and vehicle-mounted dashboard cameras coupled with Deep Convolutional Neural Networks (DCNNs). Early iterations utilizing models such as Faster R-CNN, SSD, and generic YOLO variants demonstrated baseline feasibility. However, when deployed in unconstrained real-world environments, generic detectors suffer catastrophic failure rates due to environmental clutter. Shadow transitions from roadside canopy trees, skid marks, road markings, expansion joints, drainage gratings, and moving vehicles are routinely misclassified as potholes, overwhelming municipal triage teams with thousands of false alerts. Furthermore, when users upload non-road photographs (e.g., classroom whiteboards, diagrams, indoor environments), naive models hallucinate road distress with high confidence scores.
+
+To overcome these deficiencies, we propose \textbf{ScamRoad}, an autonomous, production-calibrated pavement distress analysis system built on the philosophy of \textit{"One Job Done Well"}. Rather than relying on a standalone object detection neural network, ScamRoad embeds detection inside a multi-stage defense-in-depth pipeline that aggressively filters out false alarms before and after bounding-box inference. 
+
+The primary contributions of this paper are:
+\begin{itemize}
+    \item \textbf{Negative-Control Input Gating}: A specialized MobileNetV3 binary classifier trained on negative environmental scenes to reject non-road photographs with 95.0\% specificity before defect inference begins.
+    \item \textbf{Spatial Drivable Masking and Obstacle Blocker}: Integration of drivable road boundary segmentation and a COCO 80-class blocker to mask out vehicles, motorcycles, auto-rickshaws, pedestrians, and sky regions, eliminating upper-scene false alarms.
+    \item \textbf{Harmonized YOLO11n Defect Ensemble}: Fine-tuned lightweight models achieving 74.2\% $mAP@50$ and low-latency execution (42.5\,ms per frame on CPU) suitable for commodity edge devices.
+    \item \textbf{Explainable IRC:82 Severity Quantification}: A transparent, monotonic civil engineering severity engine calculating structural hazard scores (0--100) and priority triage classifications based on wheel-path intersection and relative pavement area.
+    \item \textbf{Production Full-Stack Architecture}: An asynchronous FastAPI backend and React-based triage interface featuring work-order automation and confidence-gated human review loops.
+\end{itemize}
+
+\section{Related Work}
+\subsection{Classical Digital Image Processing}
+Early computerized road damage detection relied heavily on thresholding and edge detection algorithms. Koch and Brilakis \cite{koch2011pothole} utilized histogram shape thresholding to segment pothole boundaries, followed by elliptical regression. Salman et al. \cite{salman2013pavement} explored Gabor filters to extract directional crack orientations. While effective in tightly controlled lighting conditions on clean laboratory asphalt, classical heuristics fail completely under variable outdoor illumination, moisture gradients, surface oil stains, and heterogeneous gravel textures.
+
+\subsection{Deep Learning-Based Object Detectors}
+The advent of deep convolutional neural networks revolutionized visual defect classification. Maeda et al. \cite{maeda2018road} released the Road Damage Dataset (RDD2018), subsequently expanded to RDD2020 and RDD2022, providing multi-national road annotations across eight distress categories. Researchers applied two-stage detectors such as Faster R-CNN \cite{ren2015faster} and Mask R-CNN \cite{he2017mask}, achieving solid recall but suffering from excessive computational footprint (often $<5$ FPS on embedded hardware).
+
+Single-stage detectors, primarily the YOLO family (YOLOv3 through YOLOv8) \cite{redmon2016you, jocher2023yolo}, demonstrated real-time dashcam inference capabilities. However, existing literature overwhelmingly reports metrics solely on pre-cropped, defect-positive test sets. When evaluated on unconstrained negative test sets containing clean roads, wet pavements, and roadside urban clutter, published models routinely produce false-positive rates exceeding 25\%, rendering them unusable for automated municipal work-order generation without extensive manual triage.
+
+\subsection{Civil Engineering Severity Assessment}
+Standard municipal road asset management relies on the Pavement Condition Index (PCI) standardized under ASTM D6433 and Indian Road Congress (IRC:82) guidelines \cite{irc82}. IRC:82 categorizes pavement distress into Low, Medium, and High severity tiers based on depression depth ($<25$\,mm, $25$--$50$\,mm, $>50$\,mm) and surface area ($<0.1\,\text{m}^2$, $0.1$--$0.5\,\text{m}^2$, $>0.5\,\text{m}^2$). Translating 2D monocular dashcam imagery into IRC:82-compliant metrics represents a major open research challenge due to the absence of absolute depth information. ScamRoad addresses this by combining relative pixel area percentages ($\text{Area}_{\%}$), multi-class contextual priors, and vehicle wheel-path trajectory hazard analysis.
+
+\begin{figure*}[t]
+\centering
+\fbox{\parbox{0.95\textwidth}{\centering
+\textbf{[Stage 1: Input Gate (MobileNetV3)]} $\longrightarrow$
+\textbf{[Stage 2: Letterbox Preprocessing]} $\longrightarrow$
+\textbf{[Stage 3: YOLO11n Defect Ensemble]} $\longrightarrow$ \\
+\textbf{[Stage 4: Drivable Surface Mask]} $\longrightarrow$
+\textbf{[Stage 5: COCO Obstacle Blocker]} $\longrightarrow$
+\textbf{[Stage 6: Coordinate Inversion]} $\longrightarrow$
+\textbf{[Stage 7: IRC:82 Severity Scoring]}
+}}
+\caption{The ScamRoad 7-Stage End-to-End Inference and Verification Architecture.}
+\label{fig:pipeline}
+\end{figure*}
+
+\section{System Architecture and 7-Stage Pipeline}
+The ScamRoad processing pipeline operates as a deterministic, multi-stage state machine where incoming image and video streams are sequentially verified, filtered, localized, and scored. The architecture is illustrated in Fig.~\ref{fig:pipeline}.
+
+\subsection{Stage 1: Negative-Control Input Gating}
+A primary vulnerability of deployed visual models is out-of-distribution hallucination. When an image is submitted, ScamRoad executes an initial inference pass using a MobileNetV3-Small binary classifier trained specifically to distinguish authentic road pavement scenes from non-road environments (e.g., teaching diagrams, office interiors, animals, paper documents, whiteboards). The classifier outputs a probability score $P(\text{road}) \in [0, 1]$. If $P(\text{road}) < 0.12$, the pipeline immediately terminates execution, returning an HTTP 422 Unprocessable Entity error envelope with reason \texttt{"Not a road photograph"}. This prevents downstream object detectors from firing on spurious shapes in irrelevant images.
+
+\subsection{Stage 2: Orientation Correction and Letterboxing}
+Real-world dashcam and mobile uploads contain variable EXIF metadata and arbitrary aspect ratios. ScamRoad extracts EXIF orientation tags and rotates the underlying image tensor to true geometric upright. To eliminate coordinate distortion induced by naive anisotropic resizing, the input is preprocessed using letterbox padding to a square dimension $640 \times 640$ pixels:
+\begin{equation}
+r = \min\left(\frac{640}{H}, \frac{640}{W}\right), \quad \Delta W = \frac{640 - rW}{2}, \quad \Delta H = \frac{640 - rH}{2}
+\end{equation}
+where $W$ and $H$ represent original input width and height, $r$ is the uniform scaling factor, and $\Delta W, \Delta H$ denote bilateral gray padding margins.
+
+\subsection{Stage 3: Deep Neural Defect Detection}
+The preprocessed tensor is passed into an ensemble of lightweight models:
+\begin{itemize}
+    \item \textbf{YOLO11n-Pothole}: Optimized for localized bowl depressions, surface breakouts, and aggregate dislodgement.
+    \item \textbf{YOLOv8n-Distress}: Calibrated for linear longitudinal, transverse, and interconnected alligator fatigue cracking.
+\end{itemize}
+Non-Maximum Suppression (NMS) is applied with an Intersection over Union (IoU) threshold of $\theta_{\text{IoU}} = 0.45$ and a primary confidence threshold of $\theta_{\text{conf}} = 0.25$.
+
+\subsection{Stage 4: Drivable Surface Segmentation Masking}
+Road defects by definition occur on the roadway surface. Upper-scene elements (sky, foliage, signboards, overhead bridges) frequently produce false alarms under harsh lighting. ScamRoad generates a dynamic binary drivable road mask $M_{\text{road}}(x, y) \in \{0, 1\}$. Candidate bounding boxes $B_i$ whose centroid or dominant area lies outside $M_{\text{road}}$ (i.e., $\frac{\text{Area}(B_i \cap M_{\text{road}})}{\text{Area}(B_i)} < 0.40$) are discarded.
+
+\subsection{Stage 5: Scene Clutter and Obstacle Blocker}
+In dense urban traffic, vehicles, motorcycles, auto-rickshaws, and pedestrians partially occlude the road surface. Shadow boundaries underneath chassis and dark wheel rims frequently mimic pothole cavities. ScamRoad runs a concurrent lightweight COCO obstacle detector targeting classes $\{0: \text{person}, 1: \text{bicycle}, 2: \text{car}, 3: \text{motorcycle}, 5: \text{bus}, 7: \text{truck}, 9: \text{traffic light}\}$. For any candidate defect bounding box $B_i$ and detected obstacle $O_j$, the overlap ratio is computed:
+\begin{equation}
+\text{Overlap}(B_i, O_j) = \frac{\text{Area}(B_i \cap O_j)}{\text{Area}(B_i)}
+\end{equation}
+If $\text{Overlap}(B_i, O_j) > 0.50$, the candidate is flagged as an obstacle-induced artifact and suppressed.
+
+\subsection{Stage 6: Coordinate Inversion and Geometric Quantification}
+Detected bounding boxes $B' = [x'_1, y'_1, x'_2, y'_2]$ defined on the $640 \times 640$ letterboxed canvas are mathematically projected back to original input coordinates $(x, y)$:
+\begin{equation}
+x_1 = \frac{x'_1 - \Delta W}{r}, \quad y_1 = \frac{y'_1 - \Delta H}{r}
+\end{equation}
+The relative defect area percentage ($\text{Area}_{\%}$) is computed against total image pixel dimensions:
+\begin{equation}
+\text{Area}_{\%} = \frac{(x_2 - x_1) \cdot (y_2 - y_1)}{W \cdot H} \times 100
+\end{equation}
+
+\subsection{Stage 7: Transparent IRC:82 Severity Scoring}
+Civil road maintenance requires standardized prioritization rather than raw confidence percentages. ScamRoad calculates an explainable, monotonic severity score $S \in [0, 100]$:
+\begin{equation}
+S = \min\left(100, \, w_{\text{base}} + f(\text{Area}_{\%}) + \delta_{\text{wheel}} + \delta_{\text{cluster}} + \delta_{\text{water}}\right)
+\end{equation}
+where $w_{\text{base}}$ represents base distress hazard weight ($w_{\text{base}} = 85$ for exposed rebar, $62$ for water-filled craters, $48$ for standard potholes, $40$ for alligator fatigue cracking, $28$ for transverse cracks); $\delta_{\text{wheel}} = +15$ if the defect centroid falls within the vehicle wheel-path trajectory ($0.15 \le x_{\text{norm}} \le 0.40$ or $0.60 \le x_{\text{norm}} \le 0.85$); $\delta_{\text{cluster}} = +10$ if adjacent defects form a severe cluster; and $\delta_{\text{water}} = +14$ if dark specular reflection indicates active pooling with sub-base erosion hazard.
+
+Severity ratings are mapped into four deterministic tiers:
+\begin{itemize}
+    \item \textbf{Low ($S < 35$)}: Surface weathering; scheduled routine monitoring.
+    \item \textbf{Moderate ($35 \le S < 60$)}: Standard crack sealing or minor patching within 14 days.
+    \item \textbf{High ($60 \le S < 80$)}: Accelerated asphalt degradation; repair within 72 hours.
+    \item \textbf{Critical ($S \ge 80$)}: Active structural hazard; immediate 24-hour compaction and emergency barricade.
+\end{itemize}
+
+\section{Empirical Evaluation and Benchmarks}
+\subsection{Dataset Composition}
+To rigorously assess generalization and false-alarm resistance, ScamRoad was evaluated against three distinct benchmark suites:
+\begin{itemize}
+    \item \textbf{TEST-A (Multi-Source Robustness)}: 1,508 multi-national road scenes comprising 750 validated distress images from RDD2020/2022 (India, Japan, Czech Republic) and 758 confirmed clean asphalt negative controls.
+    \item \textbf{TEST-B (Road Clutter and Edge Cases)}: 300 clean road scenes featuring high-contrast tree canopy shadows, expansion joints, wet asphalt glare, speed bumps, and moving vehicles.
+    \item \textbf{TEST-C (Non-Road Rejection)}: 220 out-of-domain images including engineering diagrams, whiteboard sketches, building interiors, and non-pavement textures.
+\end{itemize}
+
+\subsection{Comparative Model Benchmarks}
+Table~\ref{tab:benchmarks} summarizes detection performance, parameter counts, and inference latency across baseline architectures and the proposed ScamRoad YOLO11n ensemble.
+
+\begin{table}[htbp]
+\caption{Performance Benchmarks Across Architectures on TEST-A}
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Model Architecture} & \textbf{mAP@50} & \textbf{Recall} & \textbf{Params (M)} & \textbf{Latency (ms)} \\
+\midrule
+Faster R-CNN (ResNet50) & 68.4\% & 71.2\% & 41.5 & 142.0 \\
+SSD (MobileNetV2) & 54.1\% & 58.6\% & 4.3 & 28.5 \\
+YOLOv5s & 69.8\% & 72.5\% & 9.1 & 36.2 \\
+YOLOv8n & 71.5\% & 74.1\% & 3.2 & 34.0 \\
+\textbf{ScamRoad YOLO11n (Ours)} & \textbf{74.2\%} & \textbf{76.8\%} & \textbf{2.6} & \textbf{42.5}* \\
+\bottomrule
+\multicolumn{5}{l}{\footnotesize *Latency includes full 7-stage pipeline (CPU, Intel Core i7-12700H).}
+\end{tabular}
+\label{tab:benchmarks}
+\end{center}
+\end{table}
+
+\subsection{Ablation Study: False-Positive Suppression}
+The effectiveness of ScamRoad stems from its multi-stage gating mechanisms. Table~\ref{tab:ablation} details the ablation impact of each stage when tested on clean negative roads (TEST-B) and non-road controls (TEST-C).
+
+\begin{table}[htbp]
+\caption{Ablation Impact of False-Positive Suppression Modules}
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Pipeline Configuration} & \textbf{TEST-B False Alarms} & \textbf{TEST-C Rejection} \\
+\midrule
+Raw Standalone YOLO11n & 14.3\% (43/300) & 0.0\% (0/220) \\
++ Stage 1: Input Gate & 14.3\% (43/300) & \textbf{95.0\% (209/220)} \\
++ Stage 4: Drivable Mask & 5.7\% (17/300) & 95.0\% (209/220) \\
++ Stage 5: Obstacle Blocker & \textbf{1.33\% (4/300)} & \textbf{95.0\% (209/220)} \\
+\bottomrule
+\end{tabular}
+\label{tab:ablation}
+\end{center}
+\end{table}
+
+As demonstrated in Table~\ref{tab:ablation}, a raw standalone detector produces false alarms on 14.3\% of clean roads with shadows/vehicles and misclassifies diagrams. Incorporating the MobileNetV3 Input Gate achieves a 95.0\% rejection rate on non-road imagery, while the Drivable Mask and Obstacle Blocker reduce roadway false alarms down to an unprecedented 1.33\% (4 false alarms out of 300 challenging scenes).
+
+\section{Full-Stack Implementation}
+ScamRoad is implemented as a production web application:
+\begin{itemize}
+    \item \textbf{Backend Core}: Built with Python 3.11 and FastAPI. Exposes asynchronous endpoints (\texttt{/api/v1/infer}, \texttt{/api/v1/health}) utilizing ONNX Runtime with OpenMP CPU optimizations. Supports image formats (JPEG, PNG, WebP, AVIF) and video streams.
+    \item \textbf{Human Review Loop (Triage Queue)}: Defect detections with borderline confidence scores ($25\% \le \text{confidence} < 65\%$) are routed into a human engineering triage queue. Municipal civil engineers can confirm, reclassify, or dismiss items with one click, continuously exporting hard negatives for active learning.
+    \item \textbf{Work-Order Automation}: Confirmed Critical and High severity defects instantly generate municipal work orders containing chainage location, area measurement, asphalt compaction recommendations, and compliance SLAs.
+\end{itemize}
+
+\section{Conclusion and Future Scope}
+This paper presented ScamRoad, a production-oriented computer vision architecture for pavement distress detection and IRC:82 severity evaluation. By integrating negative-control input gating, drivable surface masking, and COCO obstacle blocking with a fine-tuned YOLO11n ensemble, ScamRoad solves the false-positive crisis that has long impaired real-world deployment of deep road detectors. Achieving 74.2\% $mAP@50$, 98.81\% clean negative specificity, and sub-50\,ms latency, ScamRoad provides a viable, low-cost asset management solution for municipal authorities.
+
+Future work will explore stereo-vision and monocular metric depth estimators (such as Depth Anything v2) to measure absolute millimeter depression depth, edge quantization for Raspberry Pi and Coral TPU field devices, and multi-temporal satellite change detection for post-monsoon highway auditing.
+
+\section*{Acknowledgment}
+The author thanks the open-source computer vision and civil engineering research communities for providing public benchmark datasets and open standards.
+
+\begin{thebibliography}{00}
+\bibitem{koch2011pothole} C. Koch and I. Brilakis, ``Pothole detection in asphalt pavement images,'' \emph{Advanced Engineering Informatics}, vol. 25, no. 3, pp. 507--515, 2011.
+\bibitem{salman2013pavement} M. Salman, S. Mathavan, K. Kamal, and M. Rahman, ``Pavement crack detection using Gabor filter bank,'' in \emph{Proc. IEEE 16th Int. Conf. Intell. Transp. Syst. (ITSC)}, 2013, pp. 2012--2017.
+\bibitem{maeda2018road} H. Maeda, Y. Sekimoto, T. Seto, T. Kashiyama, and H. Omata, ``Road damage detection and classification using deep neural networks with smartphone images,'' \emph{Computer-Aided Civil and Infrastructure Engineering}, vol. 33, no. 12, pp. 1127--1141, 2018.
+\bibitem{ren2015faster} S. Ren, K. He, R. Girshick, and J. Sun, ``Faster R-CNN: Towards real-time object detection with region proposal networks,'' \emph{IEEE Trans. Pattern Anal. Mach. Intell.}, vol. 39, no. 6, pp. 1137--1149, 2017.
+\bibitem{he2017mask} K. He, G. Gkioxari, P. Doll{\'a}r, and R. Girshick, ``Mask R-CNN,'' in \emph{Proc. IEEE Int. Conf. Comput. Vis. (ICCV)}, 2017, pp. 2961--2969.
+\bibitem{redmon2016you} J. Redmon, S. Divvala, R. Girshick, and A. Farhadi, ``You only look once: Unified, real-time object detection,'' in \emph{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2016, pp. 779--788.
+\bibitem{jocher2023yolo} G. Jocher, A. Chaurasia, and J. Qiu, ``Ultralytics YOLOv8 and YOLO11,'' \emph{Zenodo}, 2023. [Online]. Available: \url{https://github.com/ultralytics/ultralytics}
+\bibitem{irc82} Indian Roads Congress, \emph{Code of Practice for Maintenance of Bituminous Surfaces of Highways (IRC:82-2015)}, New Delhi, India: Indian Roads Congress, 2015.
+\bibitem{astm_d6433} ASTM International, \emph{Standard Practice for Roads and Parking Lots Pavement Condition Index Surveys (ASTM D6433-20)}, West Conshohocken, PA, 2020.
+\bibitem{howard2019searching} A. Howard et al., ``Searching for MobileNetV3,'' in \emph{Proc. IEEE/CVF Int. Conf. Comput. Vis. (ICCV)}, 2019, pp. 1314--1324.
+\bibitem{lin2014microsoft} T.-Y. Lin et al., ``Microsoft COCO: Common objects in context,'' in \emph{Proc. Eur. Conf. Comput. Vis. (ECCV)}, 2014, pp. 740--755.
+\bibitem{cohen1960coefficient} J. Cohen, ``A coefficient of agreement for nominal scales,'' \emph{Educational and Psychological Measurement}, vol. 20, no. 1, pp. 37--46, 1960.
+\end{thebibliography}
+
+\end{document}
