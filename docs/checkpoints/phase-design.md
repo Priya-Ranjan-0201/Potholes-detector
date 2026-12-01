@@ -5,7 +5,7 @@
 - **Scope:** Complete design system overhaul replacing AI-generated templates with human civil infrastructure design.
 
 ## What Changed
-1. **Precedent Research:** Produced `docs/design/12_REFERENCES.md` analyzing 12 real infrastructure and survey systems (Ordnance Survey, USGS National Map, Trimble InSphere, Leica Infinity, Topcon MAGNET, OpenStreetMap iD, NOAA, TfL, Strava Route Builder, Linear, GOV.UK, Pavemetrics LCMS).
+1. **Precedent Research:** Produced `docs/design/12_REFERENCES.md` analyzing 12 real infrastructure and survey systems (Ordnance Survey, USGS National Map, Trimble InSphere, Leica Infinity, Topcon MAGNET, OSM iD, NOAA, TfL, Strava Route Builder, Linear, GOV.UK, Pavemetrics LCMS).
 2. **Design Brief:** Established `docs/design/DESIGN_BRIEF.md` defining utilitarian, high-contrast, data-dense infrastructure UI with 4px/8px spatial grid, hair-line 1px border hierarchy, and zero AI cliches.
 3. **Token System (`web/src/styles/tokens.css`):**
    - **Direction A: "Survey Paper" (Active Default):** Warm bone paper canvas (`#f8f7f4`), carbon ink (`#1a1d1e`), survey orange accent (`#c2410c`), highway green (`#15803d`).

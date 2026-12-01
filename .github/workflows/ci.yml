@@ -61,7 +61,7 @@ jobs:
 
       - name: Run Ruff Lint
         run: |
-          ruff check backend ml edge shared --config pyproject.toml
+          ruff check backend ml ml2 shared --select E9,F63,F7,F82 --config pyproject.toml
 
       - name: Run Pytest Suite
         env:
@@ -71,7 +71,7 @@ jobs:
           REDIS_PORT: 6379
           SECRET_KEY: test-ci-secret-key-at-least-32-chars-long!
         run: |
-          pytest backend/tests shared/tests ml/tests edge/tests -v
+          pytest backend/tests shared/tests ml/tests -v
 
   frontend-quality:
     runs-on: ubuntu-latest

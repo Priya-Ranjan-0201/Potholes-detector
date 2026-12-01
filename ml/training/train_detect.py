@@ -23,6 +23,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import types
 import time
 from datetime import UTC, datetime
 from pathlib import Path

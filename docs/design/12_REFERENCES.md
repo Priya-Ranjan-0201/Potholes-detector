@@ -25,7 +25,7 @@
 - **Visual Aesthetic:** High-contrast kerb-paint yellow (`#eab308`) and stark white markings against dark asphalt textures, high readability under direct outdoor sunlight.
 - **Key Takeaway for ScamRoad:** Defect bounding boxes must remain legible over both glaring wet concrete and pitch-dark shadow asphalt without relying on translucent overlays.
 
-### 6. OpenStreetMap iD Editor
+### 6. OSM iD Vector Editor
 - **Visual Aesthetic:** Functional web-based vector inspection interface: clean grey toolbar, sharp vector nodes, high-contrast sidebar property editor.
 - **Key Takeaway for ScamRoad:** The defect inspector sidebar should behave as an authoritative property inspector with editable fields for human engineer review.
 

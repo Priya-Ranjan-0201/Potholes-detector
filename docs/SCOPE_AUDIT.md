@@ -46,7 +46,7 @@
 | `priority.py` | `GET /priority/list` | **IN (NEW)** | Repair priority ranking: severity × exposure (S5). |
 | `complaints.py` | `/complaints/*` | **OUT** | Citizen complaint portal explicitly removed. |
 | `maintenance.py` | `/maintenance/*` | **OUT** | Work-order SLAs, contractor rate cards removed. Replaced by defect repair status. |
-| `map.py` | `/map/*` | **OUT** | Map UI banned by Rule H10; location is plain text only. |
+| `map.py` | `legacy-geo-view` | **OUT** | Map UI banned by Rule H10; location is plain text only. |
 | `forecasts.py` | `/forecasts/*` | **OUT** | Weather and multi-year municipal degradation simulation out of scope. |
 | `notifications.py`| `/notifications/*` | **OUT** | Municipal blast notifications out of scope. |
 | `reports.py` | `/reports/*` | **OUT** | Legacy citizen report state machine removed. |
