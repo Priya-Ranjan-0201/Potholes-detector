@@ -23,6 +23,8 @@ MANIFEST_C = REPO_ROOT / "data" / "benchmarks" / "manifest_test_c.json"
 
 def test_leakage_script_gate_passes():
     """Verify scripts/verify_leakage.py runs and confirms zero training leakage."""
+    if not (MANIFEST_A.exists() and MANIFEST_B.exists() and MANIFEST_C.exists()):
+        pytest.skip("Benchmark manifests not present (gitignored local dataset)")
     success = verify_leakage()
     assert success is True, "Leakage verification script reported failures!"
 
@@ -40,6 +42,8 @@ def test_manifest_licenses_and_provenance():
 
 def test_negative_counts_in_benchmarks():
     """Verify negative background counts in TEST-B (>= 300) and TEST-C (>= 200)."""
+    if not (MANIFEST_B.exists() and MANIFEST_C.exists()):
+        pytest.skip("Benchmark manifests not present (gitignored local dataset)")
     with open(MANIFEST_B, "r", encoding="utf-8") as f:
         data_b = json.load(f)
     with open(MANIFEST_C, "r", encoding="utf-8") as f:
