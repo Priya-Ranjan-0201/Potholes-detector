@@ -55,6 +55,9 @@ ml/data/external/
 *.onnx
 !runs/export/best_int8.onnx
 !runs/rescue_train/yolo11n_rescue/weights/best.onnx
+!ml/weights/coco_scene_blocker.onnx
+!ml2/models/road_classifier.onnx
+!ml2/models/yolo11_road_damage.onnx
 *.tflite
 *.engine
 *.ncnn.bin

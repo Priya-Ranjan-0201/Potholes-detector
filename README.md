@@ -6,7 +6,7 @@
 [![ONNX Runtime](https://img.shields.io/badge/Runtime-ONNX-005CED?logo=onnx&logoColor=white)](https://onnxruntime.ai)
 [![React 18](https://img.shields.io/badge/Frontend-React_18-61DAFB?logo=react&logoColor=black)](https://react.dev)
 [![Vite 5](https://img.shields.io/badge/Bundler-Vite_5-646CFF?logo=vite&logoColor=white)](https://vitejs.dev)
-[![Pytest 87 Passed](https://img.shields.io/badge/Tests-87%2F87_Passed-success?logo=pytest&logoColor=white)](backend/tests/)
+[![Pytest 102 Passed](https://img.shields.io/badge/Tests-102%20Passed%2C%201%20Skipped-success?logo=pytest&logoColor=white)](backend/tests/)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL_3.0-blue.svg)](LICENSE)
 
 **ScamRoad** is a production-grade, edge-deployable computer vision triage system engineered to inspect, log, and prioritize road pavement distress (potholes, alligator cracking, and longitudinal seams) from moving vehicle dashcams and smartphones under real-world Indian road conditions.
@@ -23,7 +23,7 @@ All documentation, academic papers, and presentation assets are fully generated 
 | :--- | :--- | :--- |
 | **IEEE Conference Paper** | [`ScamRoad_IEEE_Conference_Paper.pdf`](ScamRoad_IEEE_Conference_Paper.pdf) <br/> [`LaTeX Source`](ScamRoad_IEEE_Conference_Paper.tex) | Official IEEE double-column 3-page conference report formatted per IEEE Transactions standard with equations, citations, and benchmark tables. |
 | **Full Detailed Research Paper** | [`ScamRoad_Full_Detailed_Research_Paper.pdf`](ScamRoad_Full_Detailed_Research_Paper.pdf) | Comprehensive 6-page academic treatise detailing methodology, error ablations, dataset manifests, and Wilson score intervals. |
-| **Class Presentation Deck** | [`ScamRoad_Class_Presentation.pptx`](ScamRoad_Class_Presentation.pptx) | Professional 12-slide presentation in simple, clear language tailored for classroom evaluation and project viva. |
+| **Class Presentation Deck** | [`ScamRoad_Class_Presentation.pptx`](ScamRoad_Class_Presentation.pptx) | Professional 10-slide presentation in simple, clear language tailored for classroom evaluation and project viva. |
 | **Viva Voce & Technical Guide** | [`ScamRoad_Project_Guide_and_Viva.pdf`](ScamRoad_Project_Guide_and_Viva.pdf) | Complete student guide containing architectural breakdowns and exhaustive answers to the top 20 viva voce questions. |
 
 ---
