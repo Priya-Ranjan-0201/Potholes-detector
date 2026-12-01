@@ -31,6 +31,9 @@ coverage.xml
 !/data/sample/splits/
 !/data/sample/splits/**
 !/data/test_videos/
+!/data/benchmarks/
+/data/benchmarks/*
+!/data/benchmarks/india_coverage_matrix.json
 data/test_videos/*.mp4
 data/sample/labels/
 data/sample/raw/

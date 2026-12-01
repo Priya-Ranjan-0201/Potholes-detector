@@ -74,7 +74,7 @@ async def upload_media(
 
     if computed_sha256 != expected_sha256:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
             detail=(
                 f"Media SHA-256 checksum mismatch. Expected {expected_sha256}, "
                 f"computed {computed_sha256}."

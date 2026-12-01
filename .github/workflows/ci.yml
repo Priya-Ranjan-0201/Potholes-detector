@@ -71,6 +71,7 @@ jobs:
           REDIS_PORT: 6379
           SECRET_KEY: test-ci-secret-key-at-least-32-chars-long!
         run: |
+          PYTHONPATH=. alembic -c backend/alembic.ini upgrade head
           pytest backend/tests shared/tests ml/tests -v
 
   frontend-quality:
