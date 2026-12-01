@@ -21,15 +21,25 @@ TABLES = ["citizen_reports", "complaints", "work_orders", "defects"]
 
 def upgrade() -> None:
     """Add is_demo boolean column with default False across entities."""
+    inspector = sa.inspect(op.get_bind())
     for table in TABLES:
-        op.add_column(
-            table,
-            sa.Column("is_demo", sa.Boolean(), server_default=sa.text("false"), nullable=False),
-        )
+        if not inspector.has_table(table):
+            continue
+        existing_cols = {c["name"] for c in inspector.get_columns(table)}
+        if "is_demo" not in existing_cols:
+            op.add_column(
+                table,
+                sa.Column("is_demo", sa.Boolean(), server_default=sa.text("false"), nullable=False),
+            )
 
 
 def downgrade() -> None:
     """Remove is_demo column from entities."""
+    inspector = sa.inspect(op.get_bind())
     for table in TABLES:
-        op.drop_column(table, "is_demo")
+        if not inspector.has_table(table):
+            continue
+        existing_cols = {c["name"] for c in inspector.get_columns(table)}
+        if "is_demo" in existing_cols:
+            op.drop_column(table, "is_demo")
 
